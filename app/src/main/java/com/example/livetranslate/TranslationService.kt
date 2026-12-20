@@ -1,3 +1,4 @@
+import android.content.pm.ServiceInfo
 package com.example.livetranslate
 
 import android.app.*
