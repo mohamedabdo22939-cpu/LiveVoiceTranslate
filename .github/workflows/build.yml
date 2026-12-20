@@ -18,6 +18,16 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Fix Manifest Namespace
+        run: |
+          python3 -c '
+          p = "app/src/main/AndroidManifest.xml"
+          s = open(p).read()
+          url = "http://" + "schemas." + "android.com" + "/apk/res/android"
+          s = s.replace("http://android.com", url)
+          open(p, "w").write(s)
+          '
+
       - name: Accept Android Licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
