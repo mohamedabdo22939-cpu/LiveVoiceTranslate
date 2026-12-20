@@ -30,8 +30,8 @@ jobs:
 
           p2 = "app/src/main/java/com/example/livetranslate/MainActivity.kt"
           s2 = open(p2).read()
-          s2 = s2.replace("import androidx.appcompat.app.AppCompatActivity", "")
-          s2 = s2.replace(": AppCompatActivity()", ": Activity()")
+          s2 = s2.replace("import androidx.appcompat.app.AppCompatActivity", "import androidx.activity.ComponentActivity")
+          s2 = s2.replace(": AppCompatActivity()", ": ComponentActivity()")
           open(p2, "w").write(s2)
           '
 
