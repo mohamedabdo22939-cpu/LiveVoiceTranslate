@@ -18,21 +18,38 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Auto Fix All Files
+      - name: Clean Gradle and Manifest
         run: |
           python3 -c '
-          p1 = "app/src/main/AndroidManifest.xml"
-          s1 = open(p1).read()
-          url = "http://" + "schemas." + "android.com" + "/apk/res/android"
-          s1 = s1.replace("http://android.com", url)
-          s1 = s1.replace("@style/Theme.MaterialComponents.DayNight.NoActionBar", "@android:style/Theme.DeviceDefault.NoActionBar")
-          open(p1, "w").write(s1)
+          g = open("app/build.gradle.kts").read()
+          g = g.replace("implementation(\"com.google.mlkit:translate:17.0.2\")", "")
+          open("app/build.gradle.kts", "w").write(g)
 
-          p2 = "app/src/main/java/com/example/livetranslate/MainActivity.kt"
-          s2 = open(p2).read()
-          s2 = s2.replace("import androidx.appcompat.app.AppCompatActivity", "import androidx.activity.ComponentActivity")
-          s2 = s2.replace(": AppCompatActivity()", ": ComponentActivity()")
-          open(p2, "w").write(s2)
+          ns = "http://" + "schemas." + "android.com" + "/apk/res/android"
+          m = f"""<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="{ns}">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <application
+                  android:label="Live Translate"
+                  android:theme="@style/Theme.AppCompat.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".TranslationService"
+                      android:foregroundServiceType="mediaProjection"
+                      android:exported="false" />
+              </application>
+          </manifest>"""
+          open("app/src/main/AndroidManifest.xml", "w").write(m)
           '
 
       - name: Accept Android Licenses
