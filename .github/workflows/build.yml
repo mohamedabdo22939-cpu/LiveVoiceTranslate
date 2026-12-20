@@ -18,7 +18,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Clean Gradle and Manifest
+      - name: Fix Everything Automatically
         run: |
           python3 -c '
           g = open("app/build.gradle.kts").read()
@@ -50,6 +50,11 @@ jobs:
               </application>
           </manifest>"""
           open("app/src/main/AndroidManifest.xml", "w").write(m)
+
+          act = open("app/src/main/java/com/example/livetranslate/MainActivity.kt").read()
+          act = act.replace("import androidx.activity.ComponentActivity", "import androidx.appcompat.app.AppCompatActivity")
+          act = act.replace(": ComponentActivity()", ": AppCompatActivity()")
+          open("app/src/main/java/com/example/livetranslate/MainActivity.kt", "w").write(act)
           '
 
       - name: Accept Android Licenses
