@@ -18,14 +18,21 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Fix Manifest Namespace
+      - name: Auto Fix All Files
         run: |
           python3 -c '
-          p = "app/src/main/AndroidManifest.xml"
-          s = open(p).read()
+          p1 = "app/src/main/AndroidManifest.xml"
+          s1 = open(p1).read()
           url = "http://" + "schemas." + "android.com" + "/apk/res/android"
-          s = s.replace("http://android.com", url)
-          open(p, "w").write(s)
+          s1 = s1.replace("http://android.com", url)
+          s1 = s1.replace("@style/Theme.MaterialComponents.DayNight.NoActionBar", "@android:style/Theme.DeviceDefault.NoActionBar")
+          open(p1, "w").write(s1)
+
+          p2 = "app/src/main/java/com/example/livetranslate/MainActivity.kt"
+          s2 = open(p2).read()
+          s2 = s2.replace("import androidx.appcompat.app.AppCompatActivity", "")
+          s2 = s2.replace(": AppCompatActivity()", ": Activity()")
+          open(p2, "w").write(s2)
           '
 
       - name: Accept Android Licenses
