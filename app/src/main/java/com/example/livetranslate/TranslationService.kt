@@ -36,6 +36,17 @@ class TranslationService : Service() {
     // ضع مفتاح Groq API الخاص بك مكان النص التالي بين علامتي التنصيص
     private val GROQ_API_KEY = "ضع_مفتاح_GROQ_هنا"
 
+    private fun startForegroundNotification() {
+        val channelId = "translate_channel"
+        val channel = NotificationChannel(channelId, "Live Translation", NotificationManager.IMPORTANCE_LOW)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val notification = Notification.Builder(this, channelId)
+            .setContentTitle("الترجمة الفورية نشطة")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .build()
+        startForeground(1, notification)
+    }
+
     private fun updateWavHeaderSizes(file: File, totalAudioBytes: Int) {
         val totalDataLen = totalAudioBytes + 36
         RandomAccessFile(file, "rw").use { raf ->
@@ -86,7 +97,6 @@ class TranslationService : Service() {
         startInternalAudioCapture()
         return START_STICKY
     }
-
     private fun setupArabicTranslator() {
         val options = TranslatorOptions.Builder()
             .setSourceLanguage(TranslateLanguage.ENGLISH)
@@ -236,3 +246,12 @@ class TranslationService : Service() {
         }
     }
 
+    override fun onDestroy() {
+        isRecording = false
+        translator?.close()
+        if (::overlayView.isInitialized) windowManager.removeView(overlayView)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
