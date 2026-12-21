@@ -78,6 +78,12 @@ jobs:
               })
               windowManager.addView(overlayView, params)"""
               s = s.replace("windowManager.addView(overlayView, params)", drag)
+          idx = s.find("override fun onDestroy()")
+          if idx != -1:
+              s = s[:idx].rstrip()
+              if s.endswith("}"):
+                  s = s[:-1].rstrip()
+              s += "\n    override fun onDestroy() { isRecording = false; if (::overlayView.isInitialized) try { windowManager.removeView(overlayView) } catch (_: Exception) {}; super.onDestroy() }\n    override fun onBind(i: Intent?): IBinder? = null\n}\n"
           open(p, "w").write(s)
           '
 
