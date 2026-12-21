@@ -18,9 +18,41 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Enable Drag and Boost Sensitivity
+      - name: Fix Manifest Activity and Service
         run: |
           python3 -c '
+          ns = "http://" + "schemas." + "android.com" + "/apk/res/android"
+          m = f"""<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="{ns}">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <application
+                  android:label="Live Translate"
+                  android:theme="@style/Theme.AppCompat.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".TranslationService"
+                      android:foregroundServiceType="mediaProjection|microphone"
+                      android:exported="false" />
+              </application>
+          </manifest>"""
+          open("app/src/main/AndroidManifest.xml", "w").write(m)
+
+          act = open("app/src/main/java/com/example/livetranslate/MainActivity.kt").read()
+          act = act.replace("import androidx.activity.ComponentActivity", "import androidx.appcompat.app.AppCompatActivity")
+          act = act.replace(": ComponentActivity()", ": AppCompatActivity()")
+          open("app/src/main/java/com/example/livetranslate/MainActivity.kt", "w").write(act)
+
           p = "app/src/main/java/com/example/livetranslate/TranslationService.kt"
           s = open(p).read()
           s = s.replace("ضع_مفتاح_GROQ_هنا", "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")
