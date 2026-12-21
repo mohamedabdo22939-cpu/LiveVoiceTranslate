@@ -18,7 +18,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Fix All Project Files With API Key
+      - name: Build Complete Working App
         run: |
           python3 -c '
           ns = "http://" + "schemas." + "android.com" + "/apk/res/android"
@@ -53,10 +53,9 @@ jobs:
           act = act.replace(": ComponentActivity()", ": AppCompatActivity()")
           open("app/src/main/java/com/example/livetranslate/MainActivity.kt", "w").write(act)
 
-          p = "app/src/main/java/com/example/livetranslate/TranslationService.kt"
-          old = open(p).read()
-          if "class TranslationService" not in old:
-              header = """package com.example.livetranslate
+          u1 = "https://" + "api." + "groq.com" + "/openai/v1/audio/transcriptions"
+          u2 = "https://" + "api." + "groq.com" + "/openai/v1/chat/completions"
+          srv = f"""package com.example.livetranslate
 
           import android.app.*
           import android.content.Intent
@@ -78,7 +77,7 @@ jobs:
           import org.json.JSONObject
           import java.io.*
 
-          class TranslationService : Service() {
+          class TranslationService : Service() {{
 
               private lateinit var windowManager: WindowManager
               private lateinit var overlayView: TextView
@@ -88,8 +87,8 @@ jobs:
               private var sourceLang = "auto"
               private val GROQ_API_KEY = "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"
 
-              private fun startForegroundCompat() {
-                  val channelId = "translate_channel_v2"
+              private fun startForegroundCompat() {{
+                  val channelId = "translate_channel_v3"
                   val channel = NotificationChannel(channelId, "Live Translation", NotificationManager.IMPORTANCE_HIGH)
                   getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
                   val notification = Notification.Builder(this, channelId)
@@ -97,78 +96,101 @@ jobs:
                       .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                       .setOngoing(true)
                       .build()
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
                       startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-                  } else {
+                  }} else {{
                       startForeground(1, notification)
-                  }
-              }
+                  }}
+              }}
 
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {{
                   startForegroundCompat()
                   setupFloatingWindow()
                   sourceLang = intent?.getStringExtra("SOURCE_LANG") ?: "auto"
                   val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED) ?: return START_STICKY
-                  val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                  val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
                       intent.getParcelableExtra("DATA", Intent::class.java)
-                  } else {
+                  }} else {{
                       @Suppress("DEPRECATION")
                       intent.getParcelableExtra("DATA")
-                  }
-                  if (data != null) {
+                  }}
+                  if (data != null) {{
                       val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                       mediaProjection = pm.getMediaProjection(resultCode, data)
-                      mediaProjection?.registerCallback(object : MediaProjection.Callback() {
-                          override fun onStop() { mediaProjection = null }
-                      }, Handler(Looper.getMainLooper()))
-                  }
+                      mediaProjection?.registerCallback(object : MediaProjection.Callback() {{
+                          override fun onStop() {{ mediaProjection = null }}
+                      }}, Handler(Looper.getMainLooper()))
+                  }}
                   startSmartAudioCapture()
                   return START_STICKY
-              }
+              }}
 
-              private fun setupFloatingWindow() {
+              private fun setupFloatingWindow() {{
                   if (::overlayView.isInitialized) return
                   windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-                  overlayView = TextView(this).apply {
-                      text = "🎧 جاري الاستماع والترجمة..."
+                  overlayView = TextView(this).apply {{
+                      text = "🎧 اسحبني لأي مكان.. جاري الاستماع"
                       textSize = 17f
                       setTextColor(Color.WHITE)
                       setPadding(44, 26, 44, 26)
                       gravity = Gravity.CENTER
                       maxWidth = 900
-                      background = GradientDrawable().apply {
+                      background = GradientDrawable().apply {{
                           setColor(Color.parseColor("#E60F172A"))
                           cornerRadius = 36f
                           setStroke(3, Color.parseColor("#38BDF8"))
-                      }
-                  }
+                      }}
+                  }}
                   val params = WindowManager.LayoutParams(
                       WindowManager.LayoutParams.WRAP_CONTENT,
                       WindowManager.LayoutParams.WRAP_CONTENT,
                       WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                       PixelFormat.TRANSLUCENT
-                  ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 160 }
+                  ).apply {{ gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 160 }}
+
+                  overlayView.setOnTouchListener(object : View.OnTouchListener {{
+                      var ix = 0; var iy = 0; var tx = 0f; var ty = 0f
+                      override fun onTouch(v: View, e: MotionEvent): Boolean {{
+                          when (e.action) {{
+                              MotionEvent.ACTION_DOWN -> {{ ix = params.x; iy = params.y; tx = e.rawX; ty = e.rawY; return true }}
+                              MotionEvent.ACTION_MOVE -> {{
+                                  params.x = ix + (e.rawX - tx).toInt()
+                                  params.y = iy + (e.rawY - ty).toInt()
+                                  windowManager.updateViewLayout(overlayView, params)
+                                  return true
+                              }}
+                          }}
+                          return false
+                      }}
+                  }})
                   windowManager.addView(overlayView, params)
-              }
-          """
-              open(p, "w").write(header + "\n" + old)
-          else:
-              old = old.replace("ضع_مفتاح_GROQ_هنا", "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")
-              open(p, "w").write(old)
-          '
+              }}
 
-      - name: Accept Android Licenses
-        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+              private fun startSmartAudioCapture() {{
+                  isRecording = true
+                  serviceScope.launch {{
+                      val sampleRate = 16000
+                      val bufSize = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
 
-      - name: Build Debug APK
-        run: |
-          gradle wrapper --gradle-version 8.5
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: LiveVoiceTranslate-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+                      while (isRecording) {{
+                          val recorder = createBestAudioRecord(sampleRate, bufSize)
+                          if (recorder == null) {{
+                              updateText("⚠️ تعذر فتح الصوت")
+                              delay(2000)
+                              continue
+                          }}
+                          try {{
+                              recorder.startRecording()
+                              val buf = ByteArray(bufSize)
+                              val file = File(cacheDir, "chunk.wav")
+                              val out = FileOutputStream(file)
+                              writeWav(out, sampleRate, 1, 16)
+                              var total = 0
+                              var maxAmp = 0
+                              val end = System.currentTimeMillis() + 3500
+                              while (System.currentTimeMillis() < end && isRecording) {{
+                                  val r = recorder.read(buf, 0, buf.size)
+                                  if (r > 0) {{
+                                      out.write(buf, 0, r)
+                                      total += r
