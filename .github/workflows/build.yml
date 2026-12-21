@@ -60,6 +60,7 @@ jobs:
           s = s.replace("maxAmplitude >= 50", "maxAmplitude >= 5")
           s = s.replace("total > 16000", "total > 8000")
           s = s.replace("MediaRecorder.AudioSource.VOICE_RECOGNITION", "MediaRecorder.AudioSource.MIC")
+          s = s.replace("{ r ->", "{ r: java.io.RandomAccessFile ->")
           if "setOnTouchListener" not in s:
               drag = """overlayView.setOnTouchListener(object : View.OnTouchListener {
                   var ix = 0; var iy = 0; var tx = 0f; var ty = 0f
@@ -78,12 +79,6 @@ jobs:
               })
               windowManager.addView(overlayView, params)"""
               s = s.replace("windowManager.addView(overlayView, params)", drag)
-          idx = s.find("override fun onDestroy()")
-          if idx != -1:
-              s = s[:idx].rstrip()
-              if s.endswith("}"):
-                  s = s[:-1].rstrip()
-              s += "\n    override fun onDestroy() { isRecording = false; if (::overlayView.isInitialized) try { windowManager.removeView(overlayView) } catch (_: Exception) {}; super.onDestroy() }\n    override fun onBind(i: Intent?): IBinder? = null\n}\n"
           open(p, "w").write(s)
           '
 
