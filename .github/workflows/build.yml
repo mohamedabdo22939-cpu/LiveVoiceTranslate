@@ -18,7 +18,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Fix Manifest and Activity
+      - name: Auto Complete Service Header
         run: |
           python3 -c '
           ns = "http://" + "schemas." + "android.com" + "/apk/res/android"
@@ -51,6 +51,12 @@ jobs:
           act = act.replace("import androidx.activity.ComponentActivity", "import androidx.appcompat.app.AppCompatActivity")
           act = act.replace(": ComponentActivity()", ": AppCompatActivity()")
           open("app/src/main/java/com/example/livetranslate/MainActivity.kt", "w").write(act)
+
+          p = "app/src/main/java/com/example/livetranslate/TranslationService.kt"
+          s = open(p).read()
+          if "import java.io.*" not in s:
+              s = s.replace("package com.example.livetranslate", "package com.example.livetranslate\nimport java.io.*")
+              open(p, "w").write(s)
           '
 
       - name: Accept Android Licenses
