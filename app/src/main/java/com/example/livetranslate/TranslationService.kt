@@ -9,10 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.media.*
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
-import android.os.Build
-import android.os.Handler
-import android.os.IBinder
-import android.os.Looper
+import android.os.*
 import android.view.*
 import android.widget.TextView
 import kotlinx.coroutines.*
@@ -21,9 +18,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
-import java.io.RandomAccessFile
+import java.io.*
 
 class TranslationService : Service() {
 
@@ -34,16 +29,18 @@ class TranslationService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + Job())
     private var sourceLang = "auto"
 
-    // ⚠️ ضع مفتاح Groq API الخاص بك هنا مكان النص العربي
+    // ⚠️ ضع مفتاح Groq API الخاص بك هنا
     private val GROQ_API_KEY = "ضع_مفتاح_GROQ_هنا"
 
     private fun startForegroundCompat() {
-        val channelId = "translate_channel"
-        val channel = NotificationChannel(channelId, "Live Translation", NotificationManager.IMPORTANCE_LOW)
+        val channelId = "translate_channel_v2"
+        val channel = NotificationChannel(channelId, "Live Translation", NotificationManager.IMPORTANCE_HIGH)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("مترجم البث المباشر نشط")
+            .setContentTitle("مترجم البث المباشر يعمل")
+            .setContentText("النافذة العائمة نشطة فوق التطبيقات")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -53,80 +50,48 @@ class TranslationService : Service() {
         }
     }
 
-    private fun updateWavHeaderSizes(file: File, totalAudioBytes: Int) {
-        val totalDataLen = totalAudioBytes + 36
-        RandomAccessFile(file, "rw").use { raf ->
-            raf.seek(4)
-            raf.write(totalDataLen and 0xff)
-            raf.write(totalDataLen shr 8 and 0xff)
-            raf.write(totalDataLen shr 16 and 0xff)
-            raf.write(totalDataLen shr 24 and 0xff)
-            raf.seek(40)
-            raf.write(totalAudioBytes and 0xff)
-            raf.write(totalAudioBytes shr 8 and 0xff)
-            raf.write(totalAudioBytes shr 16 and 0xff)
-            raf.write(totalAudioBytes shr 24 and 0xff)
-        }
-    }
-
-    private fun writeWavHeader(out: FileOutputStream, sampleRate: Int, channels: Int, bitDepth: Int) {
-        val byteRate = sampleRate * channels * bitDepth / 8
-        val header = ByteArray(44)
-        header[0] = 'R'.code.toByte(); header[1] = 'I'.code.toByte(); header[2] = 'F'.code.toByte(); header[3] = 'F'.code.toByte()
-        header[8] = 'W'.code.toByte(); header[9] = 'A'.code.toByte(); header[10] = 'V'.code.toByte(); header[11] = 'E'.code.toByte()
-        header[12] = 'f'.code.toByte(); header[13] = 'm'.code.toByte(); header[14] = 't'.code.toByte(); header[15] = ' '.code.toByte()
-        header[16] = 16; header[20] = 1; header[22] = channels.toByte()
-        header[24] = (sampleRate and 0xff).toByte(); header[25] = (sampleRate shr 8 and 0xff).toByte()
-        header[28] = (byteRate and 0xff).toByte(); header[29] = (byteRate shr 8 and 0xff).toByte()
-        header[30] = (byteRate shr 16 and 0xff).toByte(); header[31] = (byteRate shr 24 and 0xff).toByte()
-        header[32] = (channels * bitDepth / 8).toByte(); header[34] = bitDepth.toByte()
-        header[36] = 'd'.code.toByte(); header[37] = 'a'.code.toByte(); header[38] = 't'.code.toByte(); header[39] = 'a'.code.toByte()
-        out.write(header, 0, 44)
-    }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        try {
-            startForegroundCompat()
-            setupFloatingWindow()
+        startForegroundCompat()
+        setupFloatingWindow()
 
-            sourceLang = intent?.getStringExtra("SOURCE_LANG") ?: "auto"
-            val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED) ?: return START_NOT_STICKY
-            val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra("DATA", Intent::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra("DATA")
-            } ?: return START_NOT_STICKY
+        sourceLang = intent?.getStringExtra("SOURCE_LANG") ?: "auto"
+        val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED) ?: return START_STICKY
+        val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra("DATA", Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra("DATA")
+        }
 
-            val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = projectionManager.getMediaProjection(resultCode, data)
-
+        if (data != null) {
+            val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjection = pm.getMediaProjection(resultCode, data)
             mediaProjection?.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
-                    isRecording = false
-                    stopSelf()
+                    // إذا أوقف النظام التقاط الشاشة، ننتقل تلقائياً للميكروفون دون إغلاق الترجمة
+                    mediaProjection = null
                 }
             }, Handler(Looper.getMainLooper()))
-
-            startInternalAudioCapture()
-        } catch (e: Exception) {
-            updateOverlayText("خطأ في التشغيل: ${e.localizedMessage}")
         }
+
+        startSmartAudioCapture()
         return START_STICKY
     }
-
     private fun setupFloatingWindow() {
+        if (::overlayView.isInitialized) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         overlayView = TextView(this).apply {
-            text = "🎧 جاري الاستماع لصوت البث..."
-            textSize = 16f
+            text = "🎧 المترجم جاهز.. افتح اللايف الآن"
+            textSize = 17f
             setTextColor(Color.WHITE)
-            setPadding(40, 24, 40, 24)
+            setPadding(44, 26, 44, 26)
             gravity = Gravity.CENTER
-            maxWidth = 850
+            maxWidth = 900
+            elevation = 20f
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#D90F172A"))
-                cornerRadius = 32f
-                setStroke(2, Color.parseColor("#38BDF8"))
+                setColor(Color.parseColor("#E60F172A"))
+                cornerRadius = 36f
+                setStroke(3, Color.parseColor("#38BDF8"))
             }
         }
 
@@ -134,29 +99,21 @@ class TranslationService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 180
+            y = 160
         }
 
         overlayView.setOnTouchListener(object : View.OnTouchListener {
-            private var initialX = 0
-            private var initialY = 0
-            private var initialTouchX = 0f
-            private var initialTouchY = 0f
-
-            override fun onTouch(v: View, event: MotionEvent): Boolean {
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        initialX = params.x; initialY = params.y
-                        initialTouchX = event.rawX; initialTouchY = event.rawY
-                        return true
-                    }
+            var ix = 0; var iy = 0; var tx = 0f; var ty = 0f
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> { ix = params.x; iy = params.y; tx = e.rawX; ty = e.rawY; return true }
                     MotionEvent.ACTION_MOVE -> {
-                        params.x = initialX + (event.rawX - initialTouchX).toInt()
-                        params.y = initialY + (event.rawY - initialTouchY).toInt()
+                        params.x = ix + (e.rawX - tx).toInt()
+                        params.y = iy + (e.rawY - ty).toInt()
                         windowManager.updateViewLayout(overlayView, params)
                         return true
                     }
@@ -165,141 +122,179 @@ class TranslationService : Service() {
             }
         })
 
-        windowManager.addView(overlayView, params)
+        try {
+            windowManager.addView(overlayView, params)
+        } catch (e: Exception) {
+            // تنبيه في حالة عدم تفعيل إذن الظهور فوق التطبيقات
+        }
     }
 
-    private fun startInternalAudioCapture() {
-        try {
-            val config = AudioPlaybackCaptureConfiguration.Builder(mediaProjection!!)
-                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                .build()
+    private fun startSmartAudioCapture() {
+        isRecording = true
+        serviceScope.launch {
+            val sampleRate = 16000
+            val bufSize = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
 
-            val audioFormat = AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(16000)
-                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                .build()
+            while (isRecording) {
+                val recorder = createBestAudioRecord(sampleRate, bufSize)
+                if (recorder == null) {
+                    updateText("⚠️ تعذر الوصول للصوت، تأكد من الأذونات")
+                    delay(3000)
+                    continue
+                }
 
-            val bufferSize = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val audioRecord = AudioRecord.Builder()
-                .setAudioFormat(audioFormat)
-                .setBufferSizeInBytes(bufferSize)
-                .setAudioPlaybackCaptureConfig(config)
-                .build()
+                try {
+                    recorder.startRecording()
+                    val buf = ByteArray(bufSize)
+                    val file = File(cacheDir, "chunk.wav")
+                    val out = FileOutputStream(file)
+                    writeWav(out, sampleRate, 1, 16)
 
-            audioRecord.startRecording()
-            isRecording = true
+                    var total = 0
+                    var maxAmplitude = 0
+                    val end = System.currentTimeMillis() + 3500
 
-            serviceScope.launch {
-                val buffer = ByteArray(bufferSize)
-                while (isRecording) {
-                    val tempFile = File(cacheDir, "chunk.wav")
-                    val outputStream = FileOutputStream(tempFile)
-                    writeWavHeader(outputStream, 16000, 1, 16)
-                    var totalAudioBytes = 0
-                    val endTime = System.currentTimeMillis() + 3500
-                    while (System.currentTimeMillis() < endTime && isRecording) {
-                        val read = audioRecord.read(buffer, 0, buffer.size)
-                        if (read > 0) {
-                            outputStream.write(buffer, 0, read)
-                            totalAudioBytes += read
+                    while (System.currentTimeMillis() < end && isRecording) {
+                        val r = recorder.read(buf, 0, buf.size)
+                        if (r > 0) {
+                            out.write(buf, 0, r)
+                            total += r
+                            for (i in 0 until r step 2) {
+                                val sample = ((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 0xff)).toShort()
+                                if (kotlin.math.abs(sample.toInt()) > maxAmplitude) {
+                                    maxAmplitude = kotlin.math.abs(sample.toInt())
+                                }
+                            }
                         }
                     }
-                    outputStream.close()
-                    updateWavHeaderSizes(tempFile, totalAudioBytes)
-                    if (totalAudioBytes > 16000) {
-                        processAudioChunk(tempFile)
+                    out.close()
+                    recorder.stop()
+                    recorder.release()
+
+                    // إذا كان تيك توك يحجب الصوت الداخلي (maxAmplitude == 0)، نتحول للميكروفون فوراً
+                    if (maxAmplitude < 50 && mediaProjection != null) {
+                        mediaProjection = null
+                        updateText("🔄 تم التحويل لالتقاط صوت السماعة تلقائياً...")
+                        continue
                     }
+
+                    fixWav(file, total)
+                    if (total > 16000 && maxAmplitude >= 50) {
+                        sendAudio(file)
+                    }
+                } catch (e: Exception) {
+                    try { recorder.release() } catch (_: Exception) {}
+                    mediaProjection = null
+                    delay(1000)
                 }
             }
-        } catch (e: Exception) {
-            updateOverlayText("تعذر التقاط الصوت: ${e.localizedMessage}")
         }
     }
 
-    private fun processAudioChunk(audioFile: File) {
+    private fun createBestAudioRecord(sampleRate: Int, bufSize: Int): AudioRecord? {
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(sampleRate)
+            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .build()
+
+        // المحاولة الأولى: التقاط الصوت الداخلي للنظام
+        if (mediaProjection != null) {
+            try {
+                val config = AudioPlaybackCaptureConfiguration.Builder(mediaProjection!!)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .build()
+                val ar = AudioRecord.Builder()
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(bufSize)
+                    .setAudioPlaybackCaptureConfig(config)
+                    .build()
+                if (ar.state == AudioRecord.STATE_INITIALIZED) return ar
+            } catch (_: Exception) {
+                mediaProjection = null
+            }
+        }
+
+        // المحاولة الثانية (البديلة عند حظر تيك توك للصوت الداخلي): التقاط صوت السماعة عبر الميكروفون
+        return try {
+            val ar = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize)
+            if (ar.state == AudioRecord.STATE_INITIALIZED) ar else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun sendAudio(file: File) {
         val client = OkHttpClient()
-        val transcribeUrl = "https://" + "api." + "groq.com" + "/openai/v1/audio/transcriptions"
-        val bodyBuilder = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("file", "audio.wav", audioFile.asRequestBody("audio/wav".toMediaType()))
+        val u1 = "https://" + "api." + "groq.com" + "/openai/v1/audio/transcriptions"
+        val b = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", "a.wav", file.asRequestBody("audio/wav".toMediaType()))
             .addFormDataPart("model", "whisper-large-v3-turbo")
             .addFormDataPart("response_format", "json")
+        if (sourceLang != "auto") b.addFormDataPart("language", sourceLang)
 
-        if (sourceLang != "auto") {
-            bodyBuilder.addFormDataPart("language", sourceLang)
-        }
-
-        val request = Request.Builder()
-            .url(transcribeUrl)
-            .addHeader("Authorization", "Bearer $GROQ_API_KEY")
-            .post(bodyBuilder.build())
-            .build()
-
+        val req = Request.Builder().url(u1).addHeader("Authorization", "Bearer $GROQ_API_KEY").post(b.build()).build()
         try {
-            val response = client.newCall(request).execute()
-            val bodyString = response.body?.string() ?: ""
-            if (!response.isSuccessful) {
-                updateOverlayText("خطأ من المفتاح: ${response.code}")
+            val res = client.newCall(req).execute()
+            val body = res.body?.string() ?: ""
+            if (!res.isSuccessful) {
+                updateText("⚠️ خطأ API (${res.code}): تأكد من مفتاح Groq")
                 return
             }
-            val transcribedText = JSONObject(bodyString).optString("text", "").trim()
-            if (transcribedText.isNotEmpty()) {
-                translateDirectlyWithGroq(client, transcribedText)
-            }
+            val txt = JSONObject(body).optString("text", "").trim()
+            if (txt.isNotEmpty()) translate(client, txt)
         } catch (e: Exception) {
-            updateOverlayText("تحقق من الإنترنت: ${e.localizedMessage}")
+            updateText("⚠️ تحقق من اتصال الإنترنت")
         }
     }
 
-    private fun translateDirectlyWithGroq(client: OkHttpClient, textToTranslate: String) {
-        val chatUrl = "https://" + "api." + "groq.com" + "/openai/v1/chat/completions"
-        val messages = JSONArray().apply {
-            put(JSONObject().put("role", "system").put("content", "Translate the following live stream speech into natural Arabic immediately. Output ONLY the Arabic translation without any extra words."))
-            put(JSONObject().put("role", "user").put("content", textToTranslate))
+    private fun translate(client: OkHttpClient, txt: String) {
+        val u2 = "https://" + "api." + "groq.com" + "/openai/v1/chat/completions"
+        val msgs = JSONArray().apply {
+            put(JSONObject().put("role", "system").put("content", "Translate live stream speech into natural Arabic immediately. Output ONLY Arabic translation."))
+            put(JSONObject().put("role", "user").put("content", txt))
         }
-        val jsonBody = JSONObject().apply {
-            put("model", "llama-3.1-8b-instant")
-            put("messages", messages)
-            put("temperature", 0.2)
-        }
-
-        val request = Request.Builder()
-            .url(chatUrl)
+        val jb = JSONObject().put("model", "llama-3.1-8b-instant").put("messages", msgs).put("temperature", 0.2)
+        val req = Request.Builder().url(u2)
             .addHeader("Authorization", "Bearer $GROQ_API_KEY")
-            .addHeader("Content-Type", "application/json")
-            .post(RequestBody.create("application/json".toMediaType(), jsonBody.toString()))
-            .build()
-
+            .post(RequestBody.create("application/json".toMediaType(), jb.toString())).build()
         try {
-            val response = client.newCall(request).execute()
-            val resJson = JSONObject(response.body?.string() ?: "")
-            val arabicText = resJson.getJSONArray("choices")
-                .getJSONObject(0)
-                .getJSONObject("message")
-                .getString("content")
-                .trim()
-            updateOverlayText(arabicText)
-        } catch (e: Exception) {
-            updateOverlayText(textToTranslate)
+            val res = client.newCall(req).execute()
+            val ar = JSONObject(res.body?.string() ?: "").getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
+            updateText(ar)
+        } catch (_: Exception) {
+            updateText(txt)
         }
     }
 
-    private fun updateOverlayText(newText: String) {
+    private fun updateText(t: String) {
         CoroutineScope(Dispatchers.Main).launch {
-            if (::overlayView.isInitialized) {
-                overlayView.text = newText
-            }
+            if (::overlayView.isInitialized) overlayView.text = t
+        }
+    }
+
+    private fun writeWav(o: FileOutputStream, sr: Int, ch: Int, bd: Int) {
+        val br = sr * ch * bd / 8; val h = ByteArray(44)
+        h[0]='R'.code.toByte(); h[1]='I'.code.toByte(); h[2]='F'.code.toByte(); h[3]='F'.code.toByte()
+        h[8]='W'.code.toByte(); h[9]='A'.code.toByte(); h[10]='V'.code.toByte(); h[11]='E'.code.toByte()
+        h[12]='f'.code.toByte(); h[13]='m'.code.toByte(); h[14]='t'.code.toByte(); h[15]=' '.code.toByte()
+        h[16]=16; h[20]=1; h[22]=ch.toByte()
+        h[24]=(sr and 0xff).toByte(); h[25]=(sr shr 8 and 0xff).toByte()
+        h[28]=(br and 0xff).toByte(); h[29]=(br shr 8 and 0xff).toByte()
+        h[30]=(br shr 16 and 0xff).toByte(); h[31]=(br shr 24 and 0xff).toByte()
+        h[32]=(ch*bd/8).toByte(); h[34]=bd.toByte()
+        h[36]='d'.code.toByte(); h[37]='a'.code.toByte(); h[38]='t'.code.toByte(); h[39]='a'.code.toByte()
+        o.write(h, 0, 44)
+    }
+
+    private fun fixWav(f: File, total: Int) {
+        val d = total + 36
+        RandomAccessFile(f, "rw").use { r ->
+            r.seek(4); r.write(d and 0xff); r.write(d shr 8 and 0xff); r.write(d shr 16 and 0xff); r.write(d shr 24 and 0xff)
+            r.seek(40); r.write(total and 0xff); r.write(total shr 8 and 0xff); r.write(total shr 16 and 0xff); r.write(total shr 24 and 0xff)
         }
     }
 
     override fun onDestroy() {
         isRecording = false
-        if (::overlayView.isInitialized) {
-            try { windowManager.removeView(overlayView) } catch (_: Exception) {}
-        }
-        super.onDestroy()
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-}
