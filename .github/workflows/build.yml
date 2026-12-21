@@ -18,7 +18,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Fix All Project Files
+      - name: Fix All Project Files With API Key
         run: |
           python3 -c '
           ns = "http://" + "schemas." + "android.com" + "/apk/res/android"
@@ -86,7 +86,7 @@ jobs:
               private var isRecording = false
               private val serviceScope = CoroutineScope(Dispatchers.IO + Job())
               private var sourceLang = "auto"
-              private val GROQ_API_KEY = "ضع_مفتاح_GROQ_هنا"
+              private val GROQ_API_KEY = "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"
 
               private fun startForegroundCompat() {
                   val channelId = "translate_channel_v2"
@@ -130,7 +130,7 @@ jobs:
                   if (::overlayView.isInitialized) return
                   windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
                   overlayView = TextView(this).apply {
-                      text = "🎧 المترجم جاهز.. افتح اللايف الآن"
+                      text = "🎧 جاري الاستماع والترجمة..."
                       textSize = 17f
                       setTextColor(Color.WHITE)
                       setPadding(44, 26, 44, 26)
@@ -153,6 +153,9 @@ jobs:
               }
           """
               open(p, "w").write(header + "\n" + old)
+          else:
+              old = old.replace("ضع_مفتاح_GROQ_هنا", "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")
+              open(p, "w").write(old)
           '
 
       - name: Accept Android Licenses
