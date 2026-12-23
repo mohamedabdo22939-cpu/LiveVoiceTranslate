@@ -251,3 +251,21 @@ class TranslationService : Service() {
             .addFormDataPart("response_format", "json")
         if (sourceLang != "auto") b.addFormDataPart("language", sourceLang)
 
+    private fun writeWav(o: FileOutputStream, sr: Int, ch: Int, bd: Int) {
+        val br = sr * ch * bd / 8
+        val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray(Charsets.US_ASCII))
+        header.putInt(0)
+        header.put("WAVE".toByteArray(Charsets.US_ASCII))
+        header.put("fmt ".toByteArray(Charsets.US_ASCII))
+        header.putInt(16)
+        header.putShort(1.toShort())
+        header.putShort(ch.toShort())
+        header.putInt(sr)
+        header.putInt(br)
+        header.putShort((ch * bd / 8).toShort())
+        header.putShort(bd.toShort())
+        header.put("data".toByteArray(Charsets.US_ASCII))
+        header.putInt(0)
+        o.write(header.array())
+    }
