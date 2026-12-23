@@ -32,8 +32,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -42,7 +42,7 @@ import java.io.RandomAccessFile
 
 class TranslationService : Service() {
 
-    private val GROQ_API_KEY = "YOUR_GROQ_API_KEY"
+    private var GROQ_API_KEY = "YOUR_GROQ_API_KEY"
     private var sourceLang = "auto"
     private var isRecording = false
     private val serviceScope = CoroutineScope(Dispatchers.IO + Job())
@@ -58,6 +58,7 @@ class TranslationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        intent?.getStringExtra("API_KEY")?.let { if (it.isNotEmpty()) GROQ_API_KEY = it }
         sourceLang = intent?.getStringExtra("SOURCE_LANG") ?: "auto"
         val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -250,6 +251,3 @@ class TranslationService : Service() {
             .addFormDataPart("response_format", "json")
         if (sourceLang != "auto") b.addFormDataPart("language", sourceLang)
 
-        val req = Request.Builder().url(u1).addHeader("Authorization", "Bearer $GROQ_API_KEY").post(b.build()).build()
-        try {
-            val res = client.newCall(req).execute()
