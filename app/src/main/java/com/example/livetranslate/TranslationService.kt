@@ -1,3 +1,153 @@
+package com.example.livetranslate
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.IBinder
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+
+class TranslationService : Service() {
+
+    private val GROQ_API_KEY = "YOUR_GROQ_API_KEY"
+    private var sourceLang = "auto"
+    private var isRecording = false
+    private val serviceScope = CoroutineScope(Dispatchers.IO + Job())
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var overlayView: TextView
+    private var mediaProjection: MediaProjection? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startForegroundServiceNotification()
+        setupOverlayWindow()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        sourceLang = intent?.getStringExtra("SOURCE_LANG") ?: "auto"
+        val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
+        val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent?.getParcelableExtra("DATA", Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra("DATA")
+        }
+
+        if (resultCode == Activity.RESULT_OK && data != null) {
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjection = mpm.getMediaProjection(resultCode, data)
+        }
+
+        if (!isRecording) {
+            startSmartAudioCapture()
+        }
+        return START_STICKY
+    }
+
+    private fun startForegroundServiceNotification() {
+        val channelId = "live_translate_channel"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(channelId, "Live Translation", NotificationManager.IMPORTANCE_LOW)
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+        }
+        val notification: Notification = NotificationCompat.Builder(this, channelId)
+            .setContentTitle("الترجمة الفورية تعمل")
+            .setContentText("جاري التقاط الصوت وترجمته...")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .build()
+        startForeground(1, notification)
+    }
+
+    private fun setupOverlayWindow() {
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        overlayView = TextView(this).apply {
+            text = "⏳ في انتظار الصوت..."
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#CC000000"))
+            setPadding(32, 20, 32, 20)
+        }
+
+        val layoutFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutFlag,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = 150
+        }
+
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+
+        overlayView.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = initialX + (event.rawX - initialTouchX).toInt()
+                    params.y = initialY + (event.rawY - initialTouchY).toInt()
+                    windowManager.updateViewLayout(overlayView, params)
+                    true
+                }
+                else -> false
+            }
+        }
+
+        windowManager.addView(overlayView, params)
+    }
+
     private fun startSmartAudioCapture() {
         isRecording = true
         serviceScope.launch {
@@ -103,70 +253,3 @@
         val req = Request.Builder().url(u1).addHeader("Authorization", "Bearer $GROQ_API_KEY").post(b.build()).build()
         try {
             val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: ""
-            if (!res.isSuccessful) {
-                updateText("⚠️ خطأ API (${res.code}): تأكد من مفتاح Groq")
-                return
-            }
-            val txt = JSONObject(body).optString("text", "").trim()
-            if (txt.isNotEmpty()) translate(client, txt)
-        } catch (e: Exception) {
-            updateText("⚠️ تحقق من اتصال الإنترنت")
-        }
-    }
-
-    private fun translate(client: OkHttpClient, txt: String) {
-        val u2 = "https://" + "api." + "groq.com" + "/openai/v1/chat/completions"
-        val msgs = JSONArray().apply {
-            put(JSONObject().put("role", "system").put("content", "Translate live stream speech into natural Arabic immediately. Output ONLY Arabic translation."))
-            put(JSONObject().put("role", "user").put("content", txt))
-        }
-        val jb = JSONObject().put("model", "llama-3.1-8b-instant").put("messages", msgs).put("temperature", 0.2)
-        val req = Request.Builder().url(u2)
-            .addHeader("Authorization", "Bearer $GROQ_API_KEY")
-            .post(RequestBody.create("application/json".toMediaType(), jb.toString())).build()
-        try {
-            val res = client.newCall(req).execute()
-            val ar = JSONObject(res.body?.string() ?: "").getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
-            updateText(ar)
-        } catch (_: Exception) {
-            updateText(txt)
-        }
-    }
-
-    private fun updateText(t: String) {
-        CoroutineScope(Dispatchers.Main).launch {
-            if (::overlayView.isInitialized) overlayView.text = t
-        }
-    }
-
-    private fun writeWav(o: FileOutputStream, sr: Int, ch: Int, bd: Int) {
-        val br = sr * ch * bd / 8; val h = ByteArray(44)
-        h[0]='R'.code.toByte(); h[1]='I'.code.toByte(); h[2]='F'.code.toByte(); h[3]='F'.code.toByte()
-        h[8]='W'.code.toByte(); h[9]='A'.code.toByte(); h[10]='V'.code.toByte(); h[11]='E'.code.toByte()
-        h[12]='f'.code.toByte(); h[13]='m'.code.toByte(); h[14]='t'.code.toByte(); h[15]=' '.code.toByte()
-        h[16]=16; h[20]=1; h[22]=ch.toByte()
-        h[24]=(sr and 0xff).toByte(); h[25]=(sr shr 8 and 0xff).toByte()
-        h[28]=(br and 0xff).toByte(); h[29]=(br shr 8 and 0xff).toByte()
-        h[30]=(br shr 16 and 0xff).toByte(); h[31]=(br shr 24 and 0xff).toByte()
-        h[32]=(ch*bd/8).toByte(); h[34]=bd.toByte()
-        h[36]='d'.code.toByte(); h[37]='a'.code.toByte(); h[38]='t'.code.toByte(); h[39]='a'.code.toByte()
-        o.write(h, 0, 44)
-    }
-
-    private fun fixWav(f: File, total: Int) {
-        val d = total + 36
-        RandomAccessFile(f, "rw").use { r ->
-            r.seek(4); r.write(d and 0xff); r.write(d shr 8 and 0xff); r.write(d shr 16 and 0xff); r.write(d shr 24 and 0xff)
-            r.seek(40); r.write(total and 0xff); r.write(total shr 8 and 0xff); r.write(total shr 16 and 0xff); r.write(total shr 24 and 0xff)
-        }
-    }
-
-    override fun onDestroy() {
-        isRecording = false
-        if (::overlayView.isInitialized) try { windowManager.removeView(overlayView) } catch (_: Exception) {}
-        super.onDestroy()
-    }
-
-    override fun onBind(i: Intent?): IBinder? = null
-}
