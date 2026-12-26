@@ -48,7 +48,6 @@ class TranslationService : Service() {
     private lateinit var overlayTextView: TextView
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // ضع مفتاح Groq API الخاص بك هنا
     private val groqApiKey = "YOUR_GROQ_API_KEY"
 
     private val client = OkHttpClient.Builder()
@@ -135,7 +134,7 @@ class TranslationService : Service() {
 
             var totalBytesWritten = 0
             var hasSound = false
-            val maxBytes = sampleRate * 2 * 4 // تسجيل مقاطع مدتها 4 ثوانٍ
+            val maxBytes = sampleRate * 2 * 4
 
             while (isRecording && totalBytesWritten < maxBytes) {
                 val readBytes = audioRecord?.read(buffer, 0, buffer.size) ?: 0
@@ -143,7 +142,6 @@ class TranslationService : Service() {
                     outputStream.write(buffer, 0, readBytes)
                     totalBytesWritten += readBytes
 
-                    // التحقق من وجود صوت لتجنب إرسال صمت للخادم
                     for (i in 0 until readBytes step 2) {
                         val sample = (buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)
                         if (abs(sample.toShort().toInt()) > 500) {
@@ -268,3 +266,7 @@ class TranslationService : Service() {
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#CC000000"))
             textSize = 16f
+            setPadding(24, 16, 24, 16)
+        }
+
+        val layoutFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
