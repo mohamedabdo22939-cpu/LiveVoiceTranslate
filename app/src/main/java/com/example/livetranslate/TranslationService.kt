@@ -256,7 +256,6 @@ class TranslationService : Service() {
             raf.write(((totalAudioLen shr 24) and 0xff).toInt())
         }
     }
-
     @SuppressLint("ClickableViewAccessibility")
     private fun setupOverlay() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -270,3 +269,87 @@ class TranslationService : Service() {
         }
 
         val layoutFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutFlag,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = 150
+        }
+
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+
+        overlayTextView.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = initialX + (event.rawX - initialTouchX).toInt()
+                    params.y = initialY + (event.rawY - initialTouchY).toInt()
+                    windowManager.updateViewLayout(overlayTextView, params)
+                    true
+                }
+                else -> false
+            }
+        }
+
+        windowManager.addView(overlayTextView, params)
+    }
+
+    private fun updateOverlayText(text: String) {
+        mainHandler.post {
+            if (::overlayTextView.isInitialized) {
+                overlayTextView.text = text
+            }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "translation_channel",
+                "خدمة الترجمة الفورية",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    private fun createNotification(): Notification {
+        return NotificationCompat.Builder(this, "translation_channel")
+            .setContentTitle("الترجمة الفورية نشطة")
+            .setContentText("جاري التقاط وترجمة صوت التطبيقات")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .build()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        isRecording = false
+        audioRecord?.stop()
+        audioRecord?.release()
+        mediaProjection?.stop()
+        if (::overlayTextView.isInitialized) {
+            windowManager.removeView(overlayTextView)
+        }
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
+}
